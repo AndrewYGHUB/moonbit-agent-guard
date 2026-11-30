@@ -1,0 +1,8 @@
+import {
+  "andrewyghub/agent_guard",
+  "yadidyc/moonpod",
+  "eisem/moon_policy",
+  "liying-han/moonresilience",
+}
+
+pkgtype(kind: "executable")
