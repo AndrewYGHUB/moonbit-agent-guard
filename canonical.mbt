@@ -3,38 +3,42 @@
 
 ///|
 /// Typed parameter value supplied to an AI Agent tool invocation.
+#derive(Debug, Eq)
 pub(all) enum ParamVal {
   Text(String)
   IntVal(Int)
   BoolVal(Bool)
-} derive(Debug, Eq)
+}
 
 ///|
 /// Key-value parameter entry in a tool invocation payload.
+#derive(Debug, Eq)
 pub(all) struct ParamEntry {
   key : String
   value : ParamVal
-} derive(Debug, Eq)
+}
 
 ///|
 /// Canonicalized and cryptographically digested representation of a tool call.
+#derive(Debug, Eq)
 pub(all) struct CanonicalPayload {
   tool_name : String
   entries : Array[ParamEntry]
   canonical_text : String
   payload_digest : String
-} derive(Debug, Eq)
+}
 
 ///|
 /// Outcome of canonicalizing and confining a filesystem path to an allowed root.
+#derive(Debug, Eq)
 pub(all) enum PathCheckResult {
   SafeCanonicalPath(String)
   UnsafePath(String)
-} derive(Debug, Eq)
+}
 
 ///|
 /// Internal single-round result for URL percent-decoding.
-enum CanonDecodeStep {
+priv enum CanonDecodeStep {
   CanonDecoded(String, Bool)
   CanonDecodeError(String)
 }

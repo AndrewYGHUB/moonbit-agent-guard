@@ -3,6 +3,7 @@
 
 ///|
 /// Parameter constraint kinds enforced by deterministic tool contracts.
+#derive(Debug, Eq)
 pub(all) enum FieldKind {
   AnyText
   NonEmptyText
@@ -11,43 +12,48 @@ pub(all) enum FieldKind {
   EnumAllowlist(Array[String])
   SafeWorkspacePath(String)
   SafeCommandArg
-} derive(Debug, Eq)
+}
 
 ///|
 /// Schema rule for an individual tool parameter.
+#derive(Debug, Eq)
 pub(all) struct FieldRule {
   name : String
   required : Bool
   kind : FieldKind
-} derive(Debug, Eq)
+}
 
 ///|
 /// Requirement enforced on a target field when a cross-field trigger matches.
+#derive(Debug, Eq)
 pub(all) enum CrossFieldRequirement {
   RequireNonEmpty(String)
   RequireIntAtMost(String, Int)
   RequireIntAtLeast(String, Int)
   RequireBool(String, Bool)
-} derive(Debug, Eq)
+}
 
 ///|
 /// Conditional cross-field invariant evaluated after per-field normalization.
+#derive(Debug, Eq)
 pub(all) struct CrossFieldInvariant {
   id : String
   when_field : String
   when_equals : ParamVal
   requirement : CrossFieldRequirement
-} derive(Debug, Eq)
+}
 
 ///|
 /// Causal precondition requiring prior verified evidence from another tool.
+#derive(Debug, Eq)
 pub(all) struct CausalPrerequisite {
   required_tool : String
   anchor_param_key : String
-} derive(Debug, Eq)
+}
 
 ///|
 /// Projection specification mapping a validated tool call onto `@moonpod.Operation`.
+#derive(Debug, Eq)
 pub(all) enum OperationProjection {
   ProjectReadFile(path_param~ : String, estimated_bytes~ : Int)
   ProjectWriteFile(path_param~ : String, estimated_bytes~ : Int)
@@ -62,10 +68,11 @@ pub(all) enum OperationProjection {
     estimated_bytes~ : Int,
   )
   ProjectInvoke(estimated_output_bytes~ : Int)
-} derive(Debug, Eq)
+}
 
 ///|
 /// Complete deterministic tool contract specification.
+#derive(Debug, Eq)
 pub(all) struct ToolContract {
   tool_name : String
   rules : Array[FieldRule]
@@ -76,10 +83,11 @@ pub(all) struct ToolContract {
   required_approvals : Int
   approval_resource_param : String?
   reversible_compensation_tool : String?
-} derive(Debug, Eq)
+}
 
 ///|
 /// Structured contract violation reasons reported during validation.
+#derive(Debug, Eq)
 pub(all) enum ContractViolation {
   DuplicateParameter(String)
   MissingRequiredField(String)
@@ -90,7 +98,7 @@ pub(all) enum ContractViolation {
   UnsafePathBlocked(String, String)
   CommandInjectionBlocked(String, String)
   CrossFieldInvariantViolated(String, String)
-} derive(Debug, Eq)
+}
 
 ///|
 /// Check whether `target` exists in a list of allowed strings.

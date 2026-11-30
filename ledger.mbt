@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 ///|
+#derive(Debug, Eq)
 pub(all) enum LedgerEventKind {
   ContractRejected
   PrerequisiteMissing
@@ -20,9 +21,10 @@ pub(all) enum LedgerEventKind {
   TransientFaultRecorded
   SecurityQuarantineEntered
   CompensationPlanned
-} derive(Debug, Eq)
+}
 
 ///|
+#derive(Debug, Eq)
 pub(all) struct LedgerEntry {
   seq : Int
   timestamp_ms : Int
@@ -32,18 +34,20 @@ pub(all) struct LedgerEntry {
   detail : String
   prev_hash : String
   entry_hash : String
-} derive(Debug, Eq)
+}
 
 ///|
+#derive(Debug, Eq)
 pub(all) struct AuditLedger {
   entries : Array[LedgerEntry]
-} derive(Debug, Eq)
+}
 
 ///|
+#derive(Debug, Eq)
 pub(all) enum LedgerVerifyResult {
   IntegrityValid(Int)
   HashChainBroken(Int, String)
-} derive(Debug, Eq)
+}
 
 ///|
 fn ledger_genesis_hash() -> String {

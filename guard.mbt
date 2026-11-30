@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 ///|
+#derive(Debug, Eq)
 pub(all) struct RiskConfig {
   escalation_threshold : Int
   quarantine_threshold : Int
@@ -10,7 +11,7 @@ pub(all) struct RiskConfig {
   violation_weight : Int
   tamper_weight : Int
   auth_abuse_weight : Int
-} derive(Debug, Eq)
+}
 
 ///|
 pub fn default_risk_config() -> RiskConfig {
@@ -26,30 +27,34 @@ pub fn default_risk_config() -> RiskConfig {
 }
 
 ///|
+#derive(Debug, Eq)
 pub(all) struct VerifiedEvidence {
   tool_name : String
   anchor : String
   payload_digest : String
   recorded_at_ms : Int
-} derive(Debug, Eq)
+}
 
 ///|
+#derive(Debug, Eq)
 pub(all) struct CompensationAction {
   step_seq : Int
   original_tool : String
   compensation_tool : String
   payload_digest : String
   reason : String
-} derive(Debug, Eq)
+}
 
 ///|
+#derive(Debug, Eq)
 pub(all) enum ExecOutcome {
   Succeeded(String)
   TransientFailure(String)
   SecurityViolation(String)
-} derive(Debug, Eq)
+}
 
 ///|
+#derive(Debug, Eq)
 pub(all) enum SubmitOutcome {
   LeaseGranted(ExecutionLease)
   ApprovalPending(ApprovalTicket)
@@ -59,9 +64,10 @@ pub(all) enum SubmitOutcome {
   BlockedByTransientBreaker(Int, String)
   BlockedByQuarantine(String)
   UnknownTool(String)
-} derive(Debug, Eq)
+}
 
 ///|
+#derive(Debug, Eq)
 pub(all) enum ApproveOutcome {
   StillPending(ApprovalTicket, Int)
   LeaseIssued(ExecutionLease)
@@ -73,9 +79,10 @@ pub(all) enum ApproveOutcome {
   TicketExpired(String)
   MoonpodApprovalFailed(String)
   TicketCancelled(String)
-} derive(Debug, Eq)
+}
 
 ///|
+#derive(Debug, Eq)
 pub(all) enum ExecuteOutcome {
   ExecutionSucceeded(String)
   ExecutionTransientFailed(String, Bool)
@@ -85,7 +92,7 @@ pub(all) enum ExecuteOutcome {
   LeaseReplayBlocked(String)
   LeaseNotFound(String)
   BlockedByQuarantine(String)
-} derive(Debug, Eq)
+}
 
 ///|
 pub struct GuardEngine {

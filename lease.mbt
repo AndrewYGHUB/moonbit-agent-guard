@@ -2,21 +2,24 @@
 // Licensed under the Apache License, Version 2.0.
 
 ///|
+#derive(Debug, Eq)
 pub(all) struct ApprovalSignature {
   approver_id : String
   note : String
   signed_at_ms : Int
-} derive(Debug, Eq)
+}
 
 ///|
+#derive(Debug, Eq)
 pub(all) enum TicketStatus {
   Pending
   Approved
   Rejected
   Expired
-} derive(Debug, Eq)
+}
 
 ///|
+#derive(Debug, Eq)
 pub(all) struct ApprovalTicket {
   ticket_id : String
   caller_id : String
@@ -31,9 +34,10 @@ pub(all) struct ApprovalTicket {
   expires_at_ms : Int
   escalated_by_risk : Bool
   mut status : TicketStatus
-} derive(Debug, Eq)
+}
 
 ///|
+#derive(Debug, Eq)
 pub(all) struct ExecutionLease {
   lease_id : String
   ticket_id : String?
@@ -46,7 +50,7 @@ pub(all) struct ExecutionLease {
   mut consumed : Bool
   evidence_anchor : String?
   compensation_tool : String?
-} derive(Debug, Eq)
+}
 
 ///|
 pub fn ticket_has_approver(
