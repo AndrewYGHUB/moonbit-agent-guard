@@ -4,13 +4,13 @@
 ///|
 #derive(Debug, Eq)
 pub(all) struct RiskConfig {
-  escalation_threshold : Int
-  quarantine_threshold : Int
-  ticket_ttl_ms : Int
-  lease_ttl_ms : Int
-  violation_weight : Int
-  tamper_weight : Int
-  auth_abuse_weight : Int
+  escalation_threshold : Int32
+  quarantine_threshold : Int32
+  ticket_ttl_ms : Int32
+  lease_ttl_ms : Int32
+  violation_weight : Int32
+  tamper_weight : Int32
+  auth_abuse_weight : Int32
 }
 
 ///|
@@ -32,13 +32,13 @@ pub(all) struct VerifiedEvidence {
   tool_name : String
   anchor : String
   payload_digest : String
-  recorded_at_ms : Int
+  recorded_at_ms : Int32
 }
 
 ///|
 #derive(Debug, Eq)
 pub(all) struct CompensationAction {
-  step_seq : Int
+  step_seq : Int32
   original_tool : String
   compensation_tool : String
   payload_digest : String
@@ -61,7 +61,7 @@ pub(all) enum SubmitOutcome {
   BlockedByContract(Array[ContractViolation])
   BlockedByPrerequisite(String, String)
   BlockedByMoonpod(String)
-  BlockedByTransientBreaker(Int, String)
+  BlockedByTransientBreaker(Int32, String)
   BlockedByQuarantine(String)
   UnknownTool(String)
 }
@@ -69,7 +69,7 @@ pub(all) enum SubmitOutcome {
 ///|
 #derive(Debug, Eq)
 pub(all) enum ApproveOutcome {
-  StillPending(ApprovalTicket, Int)
+  StillPending(ApprovalTicket, Int32)
   LeaseIssued(ExecutionLease)
   ApprovalRejectedBySoD(String)
   ApprovalDeniedByMoonPolicy(String)
@@ -106,11 +106,11 @@ pub struct GuardEngine {
   leases : Array[ExecutionLease]
   executed_reversibles : Array[CompensationAction]
   ledger : AuditLedger
-  mut risk_score : Int
+  mut risk_score : Int32
   mut quarantined : Bool
   mut quarantine_reason : String
-  mut next_ticket_seq : Int
-  mut next_lease_seq : Int
+  mut next_ticket_seq : Int32
+  mut next_lease_seq : Int32
 }
 
 ///|
@@ -118,7 +118,7 @@ pub fn GuardEngine::new(
   moonpod_policy~ : @moonpod.Policy,
   approver_policy~ : @moon_policy.Policy,
   resilience_breaker~ : @moonresilience.CircuitBreaker,
-  risk_config? : RiskConfig = default_risk_config(),
+  risk_config~ : RiskConfig = default_risk_config(),
 ) -> GuardEngine {
   {
     moonpod_session: @moonpod.Session::new(moonpod_policy),
@@ -182,10 +182,7 @@ fn guard_find_ticket(
 }
 
 ///|
-fn guard_find_lease(
-  engine : GuardEngine,
-  lease_id : String,
-) -> ExecutionLease? {
+fn guard_find_lease(engine : GuardEngine, lease_id : String) -> ExecutionLease? {
   for lease in engine.leases {
     if lease.lease_id == lease_id {
       return Some(lease)
@@ -251,11 +248,11 @@ fn guard_resolve_resource_scope(
 ///|
 fn guard_add_risk(
   engine : GuardEngine,
-  weight : Int,
+  weight : Int32,
   reason : String,
   tool_name : String,
   payload_digest : String,
-  now_ms : Int,
+  now_ms : Int32,
 ) -> Unit {
   if weight <= 0 {
     return
@@ -291,10 +288,10 @@ fn guard_issue_ticket(
   resource_scope : String,
   payload_digest : String,
   canonical_text : String,
-  moonpod_request_id : Int?,
-  required_approvals : Int,
+  moonpod_request_id : Int32?,
+  required_approvals : Int32,
   escalated_by_risk : Bool,
-  now_ms : Int,
+  now_ms : Int32,
 ) -> ApprovalTicket {
   let ticket_id = "tkt-" + engine.next_ticket_seq.to_string()
   engine.next_ticket_seq = engine.next_ticket_seq + 1
@@ -349,7 +346,7 @@ fn guard_issue_lease(
   tool_name : String,
   payload_digest : String,
   canonical_text : String,
-  now_ms : Int,
+  now_ms : Int32,
   evidence_anchor : String?,
   compensation_tool : String?,
 ) -> ExecutionLease {
@@ -399,7 +396,7 @@ pub fn GuardEngine::submit_call(
   caller_id~ : String,
   tool_name~ : String,
   params~ : Array[ParamEntry],
-  now_ms~ : Int,
+  now_ms~ : Int32,
 ) -> SubmitOutcome {
   if self.quarantined {
     return SubmitOutcome::BlockedByQuarantine(self.quarantine_reason)
@@ -608,7 +605,7 @@ pub fn GuardEngine::approve_ticket(
   ticket_id~ : String,
   approver_id~ : String,
   note~ : String,
-  now_ms~ : Int,
+  now_ms~ : Int32,
 ) -> ApproveOutcome {
   if self.quarantined {
     match guard_find_ticket(self, ticket_id) {
@@ -736,7 +733,7 @@ pub fn GuardEngine::approve_ticket(
     )
     return ApproveOutcome::ApprovalDeniedByMoonPolicy(detail)
   }
-  let sig : ApprovalSignature = { approver_id, note, signed_at_ms: now_ms }
+  let sig : ApprovalSignature = { approver_id, note, signed_at_ms: now_ms, }
   ticket.approvals.push(sig)
   ignore(
     append_ledger_entry(
@@ -814,7 +811,7 @@ pub fn GuardEngine::reject_ticket(
   ticket_id~ : String,
   approver_id~ : String,
   reason~ : String,
-  now_ms~ : Int,
+  now_ms~ : Int32,
 ) -> ApproveOutcome {
   let ticket = match guard_find_ticket(self, ticket_id) {
     Some(t) => t
@@ -911,7 +908,7 @@ pub fn GuardEngine::execute_with_lease(
   lease_id~ : String,
   actual_params~ : Array[ParamEntry],
   outcome~ : ExecOutcome,
-  now_ms~ : Int,
+  now_ms~ : Int32,
 ) -> ExecuteOutcome {
   if self.quarantined {
     return ExecuteOutcome::BlockedByQuarantine(self.quarantine_reason)
@@ -1139,9 +1136,7 @@ pub fn GuardEngine::plan_compensations(
         LedgerEventKind::CompensationPlanned,
         "saga.compensation",
         plan[0].payload_digest,
-        "planned " +
-        plan.length().to_string() +
-        " reverse compensation step(s)",
+        "planned " + plan.length().to_string() + " reverse compensation step(s)",
       ),
     )
   }
@@ -1166,7 +1161,7 @@ pub fn GuardEngine::is_escalated(self : GuardEngine) -> Bool {
 }
 
 ///|
-pub fn GuardEngine::risk_score(self : GuardEngine) -> Int {
+pub fn GuardEngine::risk_score(self : GuardEngine) -> Int32 {
   self.risk_score
 }
 
@@ -1176,12 +1171,12 @@ pub fn GuardEngine::audit_entries(self : GuardEngine) -> Array[LedgerEntry] {
 }
 
 ///|
-pub fn GuardEngine::moonpod_remaining_calls(self : GuardEngine) -> Int {
+pub fn GuardEngine::moonpod_remaining_calls(self : GuardEngine) -> Int32 {
   self.moonpod_session.remaining_calls()
 }
 
 ///|
-pub fn GuardEngine::moonpod_remaining_bytes(self : GuardEngine) -> Int {
+pub fn GuardEngine::moonpod_remaining_bytes(self : GuardEngine) -> Int32 {
   self.moonpod_session.remaining_bytes()
 }
 

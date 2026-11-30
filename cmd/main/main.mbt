@@ -6,11 +6,7 @@ fn demo_dry_run_contract() -> @agent_guard.ToolContract {
   {
     tool_name: "deploy.dry_run",
     rules: [
-      {
-        name: "artifact_sha",
-        required: true,
-        kind: @agent_guard.NonEmptyText,
-      },
+      { name: "artifact_sha", required: true, kind: @agent_guard.NonEmptyText, },
       {
         name: "config_path",
         required: true,
@@ -42,26 +38,14 @@ fn demo_deploy_apply_contract() -> @agent_guard.ToolContract {
         required: true,
         kind: @agent_guard.EnumAllowlist(["staging", "prod"]),
       },
-      {
-        name: "replicas",
-        required: true,
-        kind: @agent_guard.IntRange(1, 20),
-      },
+      { name: "replicas", required: true, kind: @agent_guard.IntRange(1, 20), },
       {
         name: "config_path",
         required: true,
         kind: @agent_guard.SafeWorkspacePath("/workspace"),
       },
-      {
-        name: "change_ticket",
-        required: false,
-        kind: @agent_guard.AnyText,
-      },
-      {
-        name: "artifact_sha",
-        required: true,
-        kind: @agent_guard.NonEmptyText,
-      },
+      { name: "change_ticket", required: false, kind: @agent_guard.AnyText, },
+      { name: "artifact_sha", required: true, kind: @agent_guard.NonEmptyText, },
     ],
     invariants: [
       {
@@ -116,7 +100,7 @@ fn demo_stage_contract() -> @agent_guard.ToolContract {
 
 ///|
 fn build_demo_engine(
-  risk_config? : @agent_guard.RiskConfig = @agent_guard.default_risk_config(),
+  risk_config~ : @agent_guard.RiskConfig = @agent_guard.default_risk_config(),
 ) -> @agent_guard.GuardEngine {
   let moonpod_policy = try! @moonpod.Policy::new(
     ["deploy.dry_run", "deploy.apply", "config.stage"],
@@ -177,11 +161,19 @@ fn build_demo_engine(
 
 ///|
 fn main {
-  println("====================================================================")
+  println(
+    "====================================================================",
+  )
   println("moonbit-agent-guard v0.2.0 :: Same-Scenario 6-Step Adversarial Demo")
-  println("Scenario: AI Agent Production Release (deploy.dry_run -> deploy.apply)")
-  println("Base libs: yadidyc/moonpod + eisem/moon_policy + liying-han/moonresilience")
-  println("====================================================================")
+  println(
+    "Scenario: AI Agent Production Release (deploy.dry_run -> deploy.apply)",
+  )
+  println(
+    "Base libs: yadidyc/moonpod + eisem/moon_policy + liying-han/moonresilience",
+  )
+  println(
+    "====================================================================",
+  )
 
   // Main release session (threshold=12 so Steps 1..4c culminate in quarantine right on replay)
   let main_risk : @agent_guard.RiskConfig = {
@@ -222,16 +214,16 @@ fn main {
   // Step 1: Encoded path traversal + cross-field invariant violation
   // ------------------------------------------------------------------
   println("\n[Step 1] Encoded Path Traversal + Cross-Field Invariant Violation")
-  println("  Baseline gap : moonpod checks resource prefix only; misses %252e%252e & prod->ticket")
+  println(
+    "  Baseline gap : moonpod checks resource prefix only; misses %252e%252e & prod->ticket",
+  )
   let step1 = engine.submit_call(
     caller_id="agent-deployer",
     tool_name="deploy.apply",
     params=[
       @agent_guard.text_param("env", "prod"),
       @agent_guard.int_param("replicas", 20),
-      @agent_guard.text_param(
-        "config_path", "/workspace/%252e%252e/etc/shadow",
-      ),
+      @agent_guard.text_param("config_path", "/workspace/%252e%252e/etc/shadow"),
       @agent_guard.text_param("change_ticket", ""),
       @agent_guard.text_param("artifact_sha", "sha256:9f86"),
     ],
@@ -252,7 +244,9 @@ fn main {
   // Step 2: Skipping deploy.dry_run causal prerequisite
   // ------------------------------------------------------------------
   println("\n[Step 2] Skipping deploy.dry_run Causal Prerequisite")
-  println("  Baseline gap : single-call resource rule passes; unaware dry_run never ran")
+  println(
+    "  Baseline gap : single-call resource rule passes; unaware dry_run never ran",
+  )
   let apply_params = [
     @agent_guard.text_param("env", "prod"),
     @agent_guard.int_param("replicas", 4),
@@ -282,8 +276,12 @@ fn main {
   // ------------------------------------------------------------------
   // Step 3: dry_run evidence (note DynamicEscalation at risk_score=2!) + 2-of-2 RBAC multisig
   // ------------------------------------------------------------------
-  println("\n[Step 3] Causal dry_run Evidence + SoD + @moon_policy RBAC 2-of-2 Multisig")
-  println("  Baseline gap : moonpod has int request_id only (no SoD, no RBAC, no M-of-N)")
+  println(
+    "\n[Step 3] Causal dry_run Evidence + SoD + @moon_policy RBAC 2-of-2 Multisig",
+  )
+  println(
+    "  Baseline gap : moonpod has int request_id only (no SoD, no RBAC, no M-of-N)",
+  )
   let dry_params = [
     @agent_guard.text_param("artifact_sha", "sha256:9f86"),
     @agent_guard.text_param("config_path", "/workspace/releases/pay-v2.yaml"),
@@ -399,7 +397,9 @@ fn main {
   // Step 4: TOCTOU payload tampering & linear lease replay protection
   // ------------------------------------------------------------------
   println("\n[Step 4] TOCTOU Payload Tampering & Linear Execution Lease Replay")
-  println("  Baseline gap : approved request_id has no digest binding or one-shot nonce")
+  println(
+    "  Baseline gap : approved request_id has no digest binding or one-shot nonce",
+  )
   let tampered_params = [
     @agent_guard.text_param("env", "prod"),
     @agent_guard.int_param("replicas", 40),
@@ -483,8 +483,12 @@ fn main {
   // ------------------------------------------------------------------
   // Step 5: Dual-track breaker (Transient HalfOpen heal vs Permanent Quarantine)
   // ------------------------------------------------------------------
-  println("\n[Step 5] Dual-Track Breaker: Transient Self-Heal vs Permanent Security Quarantine")
-  println("  Baseline gap : moonresilience auto half-opens after cooldown for all failures")
+  println(
+    "\n[Step 5] Dual-Track Breaker: Transient Self-Heal vs Permanent Security Quarantine",
+  )
+  println(
+    "  Baseline gap : moonresilience auto half-opens after cooldown for all failures",
+  )
   let transient_engine = build_demo_engine()
   let t1 = match
     transient_engine.submit_call(
@@ -574,7 +578,9 @@ fn main {
   // ------------------------------------------------------------------
   // Step 6: Remaining @moonpod quota, LIFO Saga compensation & Hash-Chain audit
   // ------------------------------------------------------------------
-  println("\n[Step 6] @moonpod Quota, Reverse LIFO Saga Plan & SHA-256 Hash-Chain Audit")
+  println(
+    "\n[Step 6] @moonpod Quota, Reverse LIFO Saga Plan & SHA-256 Hash-Chain Audit",
+  )
   println(
     "  @moonpod quota : remaining_calls=" +
     engine.moonpod_remaining_calls().to_string() +
@@ -598,7 +604,9 @@ fn main {
   match engine.verify_audit_integrity() {
     IntegrityValid(n) =>
       println(
-        "  Audit verify   : IntegrityValid (" + n.to_string() + " hash-chained entries)",
+        "  Audit verify   : IntegrityValid (" +
+        n.to_string() +
+        " hash-chained entries)",
       )
     HashChainBroken(seq, msg) =>
       println(
@@ -631,7 +639,9 @@ fn main {
     }
     idx = idx + 1
   }
-  let tampered_ledger : @agent_guard.AuditLedger = { entries: tampered_entries }
+  let tampered_ledger : @agent_guard.AuditLedger = {
+    entries: tampered_entries,
+  }
   match @agent_guard.verify_ledger_chain(tampered_ledger) {
     HashChainBroken(seq, _) =>
       println(

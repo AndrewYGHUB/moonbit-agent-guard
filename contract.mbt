@@ -7,7 +7,7 @@
 pub(all) enum FieldKind {
   AnyText
   NonEmptyText
-  IntRange(Int, Int)
+  IntRange(Int32, Int32)
   BoolFlag
   EnumAllowlist(Array[String])
   SafeWorkspacePath(String)
@@ -28,8 +28,8 @@ pub(all) struct FieldRule {
 #derive(Debug, Eq)
 pub(all) enum CrossFieldRequirement {
   RequireNonEmpty(String)
-  RequireIntAtMost(String, Int)
-  RequireIntAtLeast(String, Int)
+  RequireIntAtMost(String, Int32)
+  RequireIntAtLeast(String, Int32)
   RequireBool(String, Bool)
 }
 
@@ -55,19 +55,19 @@ pub(all) struct CausalPrerequisite {
 /// Projection specification mapping a validated tool call onto `@moonpod.Operation`.
 #derive(Debug, Eq)
 pub(all) enum OperationProjection {
-  ProjectReadFile(path_param~ : String, estimated_bytes~ : Int)
-  ProjectWriteFile(path_param~ : String, estimated_bytes~ : Int)
+  ProjectReadFile(path_param~ : String, estimated_bytes~ : Int32)
+  ProjectWriteFile(path_param~ : String, estimated_bytes~ : Int32)
   ProjectRunCommand(
     program~ : String,
     arg_params~ : Array[String],
-    estimated_output_bytes~ : Int,
+    estimated_output_bytes~ : Int32,
   )
   ProjectResourceAccess(
     action~ : String,
     resource_param~ : String,
-    estimated_bytes~ : Int,
+    estimated_bytes~ : Int32,
   )
-  ProjectInvoke(estimated_output_bytes~ : Int)
+  ProjectInvoke(estimated_output_bytes~ : Int32)
 }
 
 ///|
@@ -80,7 +80,7 @@ pub(all) struct ToolContract {
   prerequisite : CausalPrerequisite?
   produces_evidence_anchor : String?
   projection : OperationProjection
-  required_approvals : Int
+  required_approvals : Int32
   approval_resource_param : String?
   reversible_compensation_tool : String?
 }
@@ -93,7 +93,7 @@ pub(all) enum ContractViolation {
   MissingRequiredField(String)
   TypeMismatch(String)
   EmptyFieldBlocked(String)
-  IntOutOfRange(String, Int, Int, Int)
+  IntOutOfRange(String, Int32, Int32, Int32)
   InvalidEnumValue(String, String)
   UnsafePathBlocked(String, String)
   CommandInjectionBlocked(String, String)
@@ -134,7 +134,7 @@ fn contract_replace_param(
   let mut i = 0
   while i < params.length() {
     if params[i].key == key {
-      params[i] = { key, value: new_value }
+      params[i] = { key, value: new_value, }
       return
     }
     i = i + 1
@@ -231,7 +231,11 @@ pub fn validate_contract(
               Text(raw_path) =>
                 match canonicalize_workspace_path(raw_path, root) {
                   SafeCanonicalPath(norm_path) =>
-                    contract_replace_param(normalized, rule.name, Text(norm_path))
+                    contract_replace_param(
+                      normalized,
+                      rule.name,
+                      Text(norm_path),
+                    )
                   UnsafePath(reason) =>
                     violations.push(UnsafePathBlocked(rule.name, reason))
                 }
@@ -341,10 +345,7 @@ pub fn validate_contract(
               }
             None =>
               violations.push(
-                CrossFieldInvariantViolated(
-                  inv.id,
-                  field + "_missing_for_bool",
-                ),
+                CrossFieldInvariantViolated(inv.id, field + "_missing_for_bool"),
               )
             _ =>
               violations.push(
@@ -393,8 +394,7 @@ pub fn project_to_moonpod_operation(
         tool=contract.tool_name,
         action~,
         resource=contract_param_string_or_empty(
-          normalized_params,
-          resource_param,
+          normalized_params, resource_param,
         ),
         estimated_bytes~,
       )

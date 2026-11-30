@@ -6,7 +6,7 @@
 #derive(Debug, Eq)
 pub(all) enum ParamVal {
   Text(String)
-  IntVal(Int)
+  IntVal(Int32)
   BoolVal(Bool)
 }
 
@@ -46,19 +46,19 @@ priv enum CanonDecodeStep {
 ///|
 /// Construct a text parameter entry.
 pub fn text_param(key : String, val : String) -> ParamEntry {
-  { key, value: Text(val) }
+  { key, value: Text(val), }
 }
 
 ///|
 /// Construct an integer parameter entry.
-pub fn int_param(key : String, val : Int) -> ParamEntry {
-  { key, value: IntVal(val) }
+pub fn int_param(key : String, val : Int32) -> ParamEntry {
+  { key, value: IntVal(val), }
 }
 
 ///|
 /// Construct a boolean parameter entry.
 pub fn bool_param(key : String, val : Bool) -> ParamEntry {
-  { key, value: BoolVal(val) }
+  { key, value: BoolVal(val), }
 }
 
 ///|
@@ -108,7 +108,7 @@ fn canon_has_control_or_nul(s : String) -> Bool {
 
 ///|
 /// Convert an ASCII hexadecimal character to 0..15, or -1 if not hexadecimal.
-fn canon_hex_value(ch : Char) -> Int {
+fn canon_hex_value(ch : Char) -> Int32 {
   let cp = ch.to_int()
   if cp >= 48 && cp <= 57 {
     cp - 48
@@ -123,7 +123,7 @@ fn canon_hex_value(ch : Char) -> Int {
 
 ///|
 /// Parse a `%XX` hex triplet starting at `idx`, returning 0..255 or -1 if not a valid triplet.
-fn canon_parse_pct_byte(chars : Array[Char], idx : Int) -> Int {
+fn canon_parse_pct_byte(chars : Array[Char], idx : Int32) -> Int32 {
   if idx + 2 < chars.length() && chars[idx] == '%' {
     let hi = canon_hex_value(chars[idx + 1])
     let lo = canon_hex_value(chars[idx + 2])
@@ -321,7 +321,7 @@ fn canon_has_prefix(s : String, prefix : String) -> Bool {
 
 ///|
 /// Compare two strings in deterministic Unicode code-point lexicographic order.
-fn canon_str_compare(a : String, b : String) -> Int {
+fn canon_str_compare(a : String, b : String) -> Int32 {
   let a_chars = canon_chars(a)
   let b_chars = canon_chars(b)
   let min_len = if a_chars.length() < b_chars.length() {
@@ -558,5 +558,5 @@ pub fn canonicalize_call(
 
   let canonical_text = buf.to_string()
   let payload_digest = sha256_hex(canonical_text)
-  { tool_name, entries: sorted, canonical_text, payload_digest }
+  { tool_name, entries: sorted, canonical_text, payload_digest, }
 }

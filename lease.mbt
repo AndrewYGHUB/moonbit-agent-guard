@@ -6,7 +6,7 @@
 pub(all) struct ApprovalSignature {
   approver_id : String
   note : String
-  signed_at_ms : Int
+  signed_at_ms : Int32
 }
 
 ///|
@@ -27,11 +27,11 @@ pub(all) struct ApprovalTicket {
   resource_scope : String
   payload_digest : String
   canonical_text : String
-  moonpod_request_id : Int?
-  required_approvals : Int
+  moonpod_request_id : Int32?
+  required_approvals : Int32
   approvals : Array[ApprovalSignature]
-  created_at_ms : Int
-  expires_at_ms : Int
+  created_at_ms : Int32
+  expires_at_ms : Int32
   escalated_by_risk : Bool
   mut status : TicketStatus
 }
@@ -45,8 +45,8 @@ pub(all) struct ExecutionLease {
   tool_name : String
   payload_digest : String
   canonical_text : String
-  issued_at_ms : Int
-  expires_at_ms : Int
+  issued_at_ms : Int32
+  expires_at_ms : Int32
   mut consumed : Bool
   evidence_anchor : String?
   compensation_tool : String?

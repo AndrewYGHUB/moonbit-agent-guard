@@ -26,8 +26,8 @@ pub(all) enum LedgerEventKind {
 ///|
 #derive(Debug, Eq)
 pub(all) struct LedgerEntry {
-  seq : Int
-  timestamp_ms : Int
+  seq : Int32
+  timestamp_ms : Int32
   kind : LedgerEventKind
   tool_name : String
   payload_digest : String
@@ -45,8 +45,8 @@ pub(all) struct AuditLedger {
 ///|
 #derive(Debug, Eq)
 pub(all) enum LedgerVerifyResult {
-  IntegrityValid(Int)
-  HashChainBroken(Int, String)
+  IntegrityValid(Int32)
+  HashChainBroken(Int32, String)
 }
 
 ///|
@@ -79,13 +79,13 @@ fn ledger_event_kind_name(kind : LedgerEventKind) -> String {
 
 ///|
 pub fn new_ledger() -> AuditLedger {
-  { entries: [] }
+  { entries: [], }
 }
 
 ///|
 pub fn compute_ledger_entry_hash(
-  seq : Int,
-  timestamp_ms : Int,
+  seq : Int32,
+  timestamp_ms : Int32,
   kind : LedgerEventKind,
   tool_name : String,
   payload_digest : String,
@@ -117,7 +117,7 @@ pub fn compute_ledger_entry_hash(
 ///|
 pub fn append_ledger_entry(
   ledger : AuditLedger,
-  timestamp_ms : Int,
+  timestamp_ms : Int32,
   kind : LedgerEventKind,
   tool_name : String,
   payload_digest : String,

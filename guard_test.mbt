@@ -6,11 +6,7 @@ fn test_dry_run_contract() -> @agent_guard.ToolContract {
   {
     tool_name: "deploy.dry_run",
     rules: [
-      {
-        name: "artifact_sha",
-        required: true,
-        kind: @agent_guard.NonEmptyText,
-      },
+      { name: "artifact_sha", required: true, kind: @agent_guard.NonEmptyText, },
       {
         name: "config_path",
         required: true,
@@ -42,26 +38,14 @@ fn test_deploy_apply_contract() -> @agent_guard.ToolContract {
         required: true,
         kind: @agent_guard.EnumAllowlist(["staging", "prod", "dr-site"]),
       },
-      {
-        name: "replicas",
-        required: true,
-        kind: @agent_guard.IntRange(1, 20),
-      },
+      { name: "replicas", required: true, kind: @agent_guard.IntRange(1, 20), },
       {
         name: "config_path",
         required: true,
         kind: @agent_guard.SafeWorkspacePath("/workspace"),
       },
-      {
-        name: "change_ticket",
-        required: false,
-        kind: @agent_guard.AnyText,
-      },
-      {
-        name: "artifact_sha",
-        required: true,
-        kind: @agent_guard.NonEmptyText,
-      },
+      { name: "change_ticket", required: false, kind: @agent_guard.AnyText, },
+      { name: "artifact_sha", required: true, kind: @agent_guard.NonEmptyText, },
     ],
     invariants: [
       {
@@ -144,11 +128,11 @@ fn test_approver_policy() -> @moon_policy.Policy {
 
 ///|
 fn build_test_engine(
-  max_calls? : Int = 20,
-  max_io_bytes? : Int = 2000,
-  failure_threshold? : Int = 2,
-  success_threshold? : Int = 1,
-  open_window_ms? : Int = 2000,
+  max_calls~ : Int32 = 20,
+  max_io_bytes~ : Int32 = 2000,
+  failure_threshold~ : Int32 = 2,
+  success_threshold~ : Int32 = 1,
+  open_window_ms~ : Int32 = 2000,
 ) -> @agent_guard.GuardEngine {
   let moonpod_policy = try! @moonpod.Policy::new(
     ["deploy.dry_run", "deploy.apply", "config.stage"],
@@ -196,7 +180,7 @@ fn valid_dry_run_params(sha : String) -> Array[@agent_guard.ParamEntry] {
 ///|
 fn valid_apply_params(
   sha : String,
-  replicas : Int,
+  replicas : Int32,
 ) -> Array[@agent_guard.ParamEntry] {
   [
     @agent_guard.text_param("env", "prod"),
@@ -211,7 +195,7 @@ fn valid_apply_params(
 fn run_dry_run_evidence(
   engine : @agent_guard.GuardEngine,
   sha : String,
-  now_ms : Int,
+  now_ms : Int32,
 ) -> Unit {
   let params = valid_dry_run_params(sha)
   let lease = match
@@ -374,7 +358,10 @@ test "5. cross-field invariants block prod without ticket or excess replicas whi
   assert_eq(prod_violations.length(), 2)
   assert_true(
     prod_violations[0]
-    is @agent_guard.CrossFieldInvariantViolated("prod_requires_change_ticket", _),
+    is @agent_guard.CrossFieldInvariantViolated(
+      "prod_requires_change_ticket",
+      _,
+    ),
   )
   assert_true(
     prod_violations[1]
@@ -386,7 +373,9 @@ test "5. cross-field invariants block prod without ticket or excess replicas whi
     [
       @agent_guard.text_param("env", "staging"),
       @agent_guard.int_param("replicas", 12),
-      @agent_guard.text_param("config_path", "/workspace/releases/./pay-v2.yaml"),
+      @agent_guard.text_param(
+        "config_path", "/workspace/releases/./pay-v2.yaml",
+      ),
       @agent_guard.text_param("change_ticket", ""),
       @agent_guard.text_param("artifact_sha", "sha256:9f86"),
     ],
@@ -1061,7 +1050,9 @@ test "20. SHA-256 hash-chain audit ledger verifies intact chain and pinpoints mi
     }
     i = i + 1
   }
-  let tampered_ledger : @agent_guard.AuditLedger = { entries: tampered_entries }
+  let tampered_ledger : @agent_guard.AuditLedger = {
+    entries: tampered_entries,
+  }
   match @agent_guard.verify_ledger_chain(tampered_ledger) {
     HashChainBroken(seq, _) => assert_eq(seq, 3)
     _ => abort("expected HashChainBroken at seq 3")
