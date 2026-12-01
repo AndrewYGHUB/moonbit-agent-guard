@@ -1179,9 +1179,11 @@ test "14. split authorize and commit protocol blocks permit replay and expiry" {
 
   let replay = engine.commit_execution(permit~, feedback=fb, now_ms=1025)
   assert_true(replay is @agent_guard.CommitPermitReplayBlocked(_))
+  assert_eq(engine.risk_score(), 3)
 
+  let engine2 = build_test_engine()
   let lease2 = match
-    engine.submit_call(
+    engine2.submit_call(
       caller_id="agent-deployer",
       tool_name="deploy.dry_run",
       params~,
@@ -1191,7 +1193,7 @@ test "14. split authorize and commit protocol blocks permit replay and expiry" {
     _ => abort("expected lease 2")
   }
   let permit2 = match
-    engine.authorize_execution(
+    engine2.authorize_execution(
       lease_id=lease2.lease_id,
       actual_params=params,
       now_ms=1040,
@@ -1199,7 +1201,7 @@ test "14. split authorize and commit protocol blocks permit replay and expiry" {
     AuthorizePermitted(p) => p
     _ => abort("expected AuthorizePermitted 2")
   }
-  let expired_commit = engine.commit_execution(
+  let expired_commit = engine2.commit_execution(
     permit=permit2,
     feedback=fb,
     now_ms=31031,
