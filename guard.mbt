@@ -27,12 +27,45 @@ pub fn default_risk_config() -> RiskConfig {
 }
 
 ///|
+/// Unforgeable causal proof minted solely from postcondition-verified tool feedback.
 #derive(Debug, Eq)
-pub(all) struct VerifiedEvidence {
+pub struct VerifiedEvidence {
+  proof_id : String
   tool_name : String
   anchor : String
-  payload_digest : String
+  input_digest : String
+  output_digest : String
   recorded_at_ms : Int32
+}
+
+///|
+pub fn VerifiedEvidence::proof_id(self : VerifiedEvidence) -> String {
+  self.proof_id
+}
+
+///|
+pub fn VerifiedEvidence::tool_name(self : VerifiedEvidence) -> String {
+  self.tool_name
+}
+
+///|
+pub fn VerifiedEvidence::anchor(self : VerifiedEvidence) -> String {
+  self.anchor
+}
+
+///|
+pub fn VerifiedEvidence::input_digest(self : VerifiedEvidence) -> String {
+  self.input_digest
+}
+
+///|
+pub fn VerifiedEvidence::output_digest(self : VerifiedEvidence) -> String {
+  self.output_digest
+}
+
+///|
+pub fn VerifiedEvidence::recorded_at_ms(self : VerifiedEvidence) -> Int32 {
+  self.recorded_at_ms
 }
 
 ///|
@@ -42,15 +75,8 @@ pub(all) struct CompensationAction {
   original_tool : String
   compensation_tool : String
   payload_digest : String
+  output_digest : String
   reason : String
-}
-
-///|
-#derive(Debug, Eq)
-pub(all) enum ExecOutcome {
-  Succeeded(String)
-  TransientFailure(String)
-  SecurityViolation(String)
 }
 
 ///|
@@ -83,10 +109,19 @@ pub(all) enum ApproveOutcome {
 
 ///|
 #derive(Debug, Eq)
-pub(all) enum ExecuteOutcome {
-  ExecutionSucceeded(String)
-  ExecutionTransientFailed(String, Bool)
-  ExecutionSecurityFailed(String, Bool)
+pub(all) enum ToolFeedback {
+  Observed(
+    summary~ : String,
+    observed_fields~ : Array[ParamEntry],
+    actual_io_bytes~ : Int32,
+  )
+  TransientError(reason~ : String)
+  SecurityFault(reason~ : String)
+}
+
+///|
+#derive(Debug, Eq)
+pub(all) enum PreExecBlockReason {
   TamperedPayloadHalted(String, String)
   LeaseExpired(String)
   LeaseReplayBlocked(String)
@@ -95,7 +130,72 @@ pub(all) enum ExecuteOutcome {
 }
 
 ///|
+#derive(Debug, Eq)
+pub(all) enum AuthorizeOutcome {
+  AuthorizePermitted(ExecutionPermit)
+  AuthorizeBlocked(PreExecBlockReason)
+}
+
+///|
+#derive(Debug, Eq)
+pub(all) enum CommitOutcome {
+  CommitSucceeded(String, VerifiedEvidence?)
+  CommitPostconditionFailed(Array[PostconditionViolation])
+  CommitTransientFailed(String, Bool)
+  CommitSecurityFailed(String, Bool)
+  CommitPermitExpired(String)
+  CommitPermitReplayBlocked(String)
+  CommitInvalidPermit(String)
+  CommitBlockedByQuarantine(String)
+}
+
+///|
+#derive(Debug, Eq)
+pub(all) enum GuardedExecOutcome {
+  PreExecutionIntercepted(PreExecBlockReason)
+  ExecutionCommitted(CommitOutcome)
+}
+
+///|
+#derive(Debug, Eq)
+pub(all) enum RunCallOutcome {
+  CallBlockedBeforeLease(SubmitOutcome)
+  CallSuspendedForApproval(ApprovalTicket)
+  CallExecuted(GuardedExecOutcome)
+}
+
+///|
+/// Authoritative kernel-only record backing an issued one-shot `ExecutionPermit`.
+priv struct PermitSlot {
+  permit_id : String
+  permit_nonce : String
+  lease_id : String
+  tool_name : String
+  normalized_params : Array[ParamEntry]
+  payload_digest : String
+  expires_at_ms : Int32
+  compensation_tool : String?
+  mut committed : Bool
+}
+
+///|
+priv struct GuardInstanceCounter {
+  mut next_id : Int32
+}
+
+///|
+let guard_instance_counter : GuardInstanceCounter = { next_id: 1, }
+
+///|
+fn guard_alloc_instance_id() -> Int32 {
+  let id = guard_instance_counter.next_id
+  guard_instance_counter.next_id = id + 1
+  id
+}
+
+///|
 pub struct GuardEngine {
+  instance_id : Int32
   moonpod_session : @moonpod.Session
   approver_policy : @moon_policy.Policy
   mut resilience_breaker : @moonresilience.CircuitBreaker
@@ -104,6 +204,7 @@ pub struct GuardEngine {
   evidences : Array[VerifiedEvidence]
   tickets : Array[ApprovalTicket]
   leases : Array[ExecutionLease]
+  permit_slots : Array[PermitSlot]
   executed_reversibles : Array[CompensationAction]
   ledger : AuditLedger
   mut risk_score : Int32
@@ -111,6 +212,8 @@ pub struct GuardEngine {
   mut quarantine_reason : String
   mut next_ticket_seq : Int32
   mut next_lease_seq : Int32
+  mut next_permit_seq : Int32
+  mut next_proof_seq : Int32
 }
 
 ///|
@@ -121,6 +224,7 @@ pub fn GuardEngine::new(
   risk_config~ : RiskConfig = default_risk_config(),
 ) -> GuardEngine {
   {
+    instance_id: guard_alloc_instance_id(),
     moonpod_session: @moonpod.Session::new(moonpod_policy),
     approver_policy,
     resilience_breaker,
@@ -129,6 +233,7 @@ pub fn GuardEngine::new(
     evidences: [],
     tickets: [],
     leases: [],
+    permit_slots: [],
     executed_reversibles: [],
     ledger: new_ledger(),
     risk_score: 0,
@@ -136,6 +241,8 @@ pub fn GuardEngine::new(
     quarantine_reason: "",
     next_ticket_seq: 1,
     next_lease_seq: 1,
+    next_permit_seq: 1,
+    next_proof_seq: 1,
   }
 }
 
@@ -186,6 +293,20 @@ fn guard_find_lease(engine : GuardEngine, lease_id : String) -> ExecutionLease? 
   for lease in engine.leases {
     if lease.lease_id == lease_id {
       return Some(lease)
+    }
+  }
+  None
+}
+
+///|
+fn guard_find_permit_slot(
+  engine : GuardEngine,
+  permit : ExecutionPermit,
+) -> PermitSlot? {
+  let nonce = permit_secret_nonce(permit)
+  for slot in engine.permit_slots {
+    if slot.permit_id == permit.permit_id && slot.permit_nonce == nonce {
+      return Some(slot)
     }
   }
   None
@@ -281,6 +402,44 @@ fn guard_add_risk(
 }
 
 ///|
+fn guard_cancel_pending_ticket_on_quarantine(
+  engine : GuardEngine,
+  ticket_id : String,
+  now_ms : Int32,
+) -> ApproveOutcome {
+  match guard_find_ticket(engine, ticket_id) {
+    Some(ticket) =>
+      if ticket.status == TicketStatus::Pending {
+        ticket.status = TicketStatus::Rejected
+        match ticket.moonpod_request_id {
+          Some(req_id) => ignore(engine.moonpod_session.reject(req_id))
+          None => ()
+        }
+        engine.resilience_breaker = @moonresilience.breaker_cancel_call(
+          engine.resilience_breaker,
+        )
+        ignore(
+          append_ledger_entry(
+            engine.ledger,
+            now_ms,
+            LedgerEventKind::TicketRejected,
+            ticket.tool_name,
+            ticket.payload_digest,
+            "ticket=" +
+            ticket.ticket_id +
+            " cancelled due to session quarantine: " +
+            engine.quarantine_reason,
+          ),
+        )
+      }
+    None => ()
+  }
+  ApproveOutcome::TicketCancelled(
+    "session_quarantined:" + engine.quarantine_reason,
+  )
+}
+
+///|
 fn guard_issue_ticket(
   engine : GuardEngine,
   caller_id : String,
@@ -347,7 +506,6 @@ fn guard_issue_lease(
   payload_digest : String,
   canonical_text : String,
   now_ms : Int32,
-  evidence_anchor : String?,
   compensation_tool : String?,
 ) -> ExecutionLease {
   let lease_id = "lse-" + engine.next_lease_seq.to_string()
@@ -362,7 +520,6 @@ fn guard_issue_lease(
     issued_at_ms: now_ms,
     expires_at_ms: now_ms + engine.risk_config.lease_ttl_ms,
     consumed: false,
-    evidence_anchor,
     compensation_tool,
   }
   engine.leases.push(lease)
@@ -573,7 +730,6 @@ pub fn GuardEngine::submit_call(
           canonical.payload_digest,
           canonical.canonical_text,
           now_ms,
-          contract.produces_evidence_anchor,
           contract.reversible_compensation_tool,
         )
         SubmitOutcome::LeaseGranted(lease)
@@ -608,36 +764,7 @@ pub fn GuardEngine::approve_ticket(
   now_ms~ : Int32,
 ) -> ApproveOutcome {
   if self.quarantined {
-    match guard_find_ticket(self, ticket_id) {
-      Some(ticket) =>
-        if ticket.status == TicketStatus::Pending {
-          ticket.status = TicketStatus::Rejected
-          match ticket.moonpod_request_id {
-            Some(req_id) => ignore(self.moonpod_session.reject(req_id))
-            None => ()
-          }
-          self.resilience_breaker = @moonresilience.breaker_cancel_call(
-            self.resilience_breaker,
-          )
-          ignore(
-            append_ledger_entry(
-              self.ledger,
-              now_ms,
-              LedgerEventKind::TicketRejected,
-              ticket.tool_name,
-              ticket.payload_digest,
-              "ticket=" +
-              ticket.ticket_id +
-              " cancelled due to session quarantine: " +
-              self.quarantine_reason,
-            ),
-          )
-        }
-      None => ()
-    }
-    return ApproveOutcome::TicketCancelled(
-      "session_quarantined:" + self.quarantine_reason,
-    )
+    return guard_cancel_pending_ticket_on_quarantine(self, ticket_id, now_ms)
   }
   let ticket = match guard_find_ticket(self, ticket_id) {
     Some(t) => t
@@ -786,10 +913,9 @@ pub fn GuardEngine::approve_ticket(
     None => ()
   }
   ticket.status = TicketStatus::Approved
-  let (evidence_anchor, compensation_tool) = match
-    guard_find_contract(self, ticket.tool_name) {
-    Some(c) => (c.produces_evidence_anchor, c.reversible_compensation_tool)
-    None => (None, None)
+  let compensation_tool = match guard_find_contract(self, ticket.tool_name) {
+    Some(c) => c.reversible_compensation_tool
+    None => None
   }
   let lease = guard_issue_lease(
     self,
@@ -799,7 +925,6 @@ pub fn GuardEngine::approve_ticket(
     ticket.payload_digest,
     ticket.canonical_text,
     now_ms,
-    evidence_anchor,
     compensation_tool,
   )
   ApproveOutcome::LeaseIssued(lease)
@@ -813,6 +938,9 @@ pub fn GuardEngine::reject_ticket(
   reason~ : String,
   now_ms~ : Int32,
 ) -> ApproveOutcome {
+  if self.quarantined {
+    return guard_cancel_pending_ticket_on_quarantine(self, ticket_id, now_ms)
+  }
   let ticket = match guard_find_ticket(self, ticket_id) {
     Some(t) => t
     None => return ApproveOutcome::TicketNotFound(ticket_id)
@@ -903,19 +1031,35 @@ pub fn GuardEngine::reject_ticket(
 }
 
 ///|
-pub fn GuardEngine::execute_with_lease(
+/// Phase A: verify unconsumed lease, TTL, and SHA-256 TOCTOU parity without
+/// accepting any execution outcome, then mint a single-use `ExecutionPermit`.
+pub fn GuardEngine::authorize_execution(
   self : GuardEngine,
   lease_id~ : String,
   actual_params~ : Array[ParamEntry],
-  outcome~ : ExecOutcome,
   now_ms~ : Int32,
-) -> ExecuteOutcome {
+) -> AuthorizeOutcome {
   if self.quarantined {
-    return ExecuteOutcome::BlockedByQuarantine(self.quarantine_reason)
+    match guard_find_lease(self, lease_id) {
+      Some(lease) =>
+        if !lease.consumed {
+          lease.consumed = true
+          self.resilience_breaker = @moonresilience.breaker_cancel_call(
+            self.resilience_breaker,
+          )
+        }
+      None => ()
+    }
+    return AuthorizeOutcome::AuthorizeBlocked(
+      PreExecBlockReason::BlockedByQuarantine(self.quarantine_reason),
+    )
   }
   let lease = match guard_find_lease(self, lease_id) {
     Some(l) => l
-    None => return ExecuteOutcome::LeaseNotFound(lease_id)
+    None =>
+      return AuthorizeOutcome::AuthorizeBlocked(
+        PreExecBlockReason::LeaseNotFound(lease_id),
+      )
   }
   if lease.consumed {
     let detail = "replay attempt on consumed lease " + lease.lease_id
@@ -937,7 +1081,9 @@ pub fn GuardEngine::execute_with_lease(
       lease.payload_digest,
       now_ms,
     )
-    return ExecuteOutcome::LeaseReplayBlocked(detail)
+    return AuthorizeOutcome::AuthorizeBlocked(
+      PreExecBlockReason::LeaseReplayBlocked(detail),
+    )
   }
   if now_ms > lease.expires_at_ms {
     lease.consumed = true
@@ -961,21 +1107,29 @@ pub fn GuardEngine::execute_with_lease(
         detail,
       ),
     )
-    return ExecuteOutcome::LeaseExpired(detail)
+    return AuthorizeOutcome::AuthorizeBlocked(
+      PreExecBlockReason::LeaseExpired(detail),
+    )
   }
+  let mut has_contract_violation = false
   let normalized_actual = match guard_find_contract(self, lease.tool_name) {
     Some(contract) => {
       let (norm, violations) = validate_contract(contract, actual_params)
       if violations.length() == 0 {
         norm
       } else {
-        actual_params
+        has_contract_violation = true
+        clone_param_entries(actual_params)
       }
     }
-    None => actual_params
+    None => {
+      has_contract_violation = true
+      clone_param_entries(actual_params)
+    }
   }
   let actual_payload = canonicalize_call(lease.tool_name, normalized_actual)
-  if actual_payload.payload_digest != lease.payload_digest {
+  if has_contract_violation ||
+    actual_payload.payload_digest != lease.payload_digest {
     lease.consumed = true
     self.resilience_breaker = @moonresilience.breaker_cancel_call(
       self.resilience_breaker,
@@ -1004,45 +1158,318 @@ pub fn GuardEngine::execute_with_lease(
       actual_payload.payload_digest,
       now_ms,
     )
-    return ExecuteOutcome::TamperedPayloadHalted(
-      lease.payload_digest,
-      actual_payload.payload_digest,
+    return AuthorizeOutcome::AuthorizeBlocked(
+      PreExecBlockReason::TamperedPayloadHalted(
+        lease.payload_digest,
+        actual_payload.payload_digest,
+      ),
     )
   }
   lease.consumed = true
-  match outcome {
-    ExecOutcome::Succeeded(summary) => {
+  let permit_id = "pmt-" + self.next_permit_seq.to_string()
+  self.next_permit_seq = self.next_permit_seq + 1
+  let permit_nonce = sha256_hex(
+    "instance=" +
+    self.instance_id.to_string() +
+    "|permit=" +
+    permit_id +
+    "|lease=" +
+    lease.lease_id +
+    "|tool=" +
+    lease.tool_name +
+    "|digest=" +
+    lease.payload_digest +
+    "|now=" +
+    now_ms.to_string() +
+    "|seq=" +
+    self.ledger.entries.length().to_string(),
+  )
+  let slot : PermitSlot = {
+    permit_id,
+    permit_nonce,
+    lease_id: lease.lease_id,
+    tool_name: lease.tool_name,
+    normalized_params: clone_param_entries(actual_payload.entries),
+    payload_digest: actual_payload.payload_digest,
+    expires_at_ms: lease.expires_at_ms,
+    compensation_tool: lease.compensation_tool,
+    committed: false,
+  }
+  self.permit_slots.push(slot)
+  ignore(
+    append_ledger_entry(
+      self.ledger,
+      now_ms,
+      LedgerEventKind::PermitIssued,
+      lease.tool_name,
+      lease.payload_digest,
+      "permit=" +
+      permit_id +
+      " lease=" +
+      lease.lease_id +
+      " expires_at_ms=" +
+      lease.expires_at_ms.to_string(),
+    ),
+  )
+  let permit = new_execution_permit(
+    permit_id~,
+    permit_nonce~,
+    lease_id=lease.lease_id,
+    tool_name=lease.tool_name,
+    normalized_params=actual_payload.entries,
+    canonical_text=actual_payload.canonical_text,
+    payload_digest=actual_payload.payload_digest,
+    issued_at_ms=now_ms,
+    expires_at_ms=lease.expires_at_ms,
+  )
+  AuthorizeOutcome::AuthorizePermitted(permit)
+}
+
+///|
+/// Phase B: consume an authoritative `PermitSlot`, verify real `ToolFeedback`
+/// postconditions, and mint unforgeable `VerifiedEvidence` on clean completion.
+pub fn GuardEngine::commit_execution(
+  self : GuardEngine,
+  permit~ : ExecutionPermit,
+  feedback~ : ToolFeedback,
+  now_ms~ : Int32,
+) -> CommitOutcome {
+  if self.quarantined {
+    match guard_find_permit_slot(self, permit) {
+      Some(slot) =>
+        if !slot.committed {
+          slot.committed = true
+          self.resilience_breaker = @moonresilience.breaker_cancel_call(
+            self.resilience_breaker,
+          )
+        }
+      None => ()
+    }
+    return CommitOutcome::CommitBlockedByQuarantine(self.quarantine_reason)
+  }
+  let slot = match guard_find_permit_slot(self, permit) {
+    Some(s) => s
+    None => return CommitOutcome::CommitInvalidPermit(permit.permit_id)
+  }
+  if slot.committed {
+    let detail = "replay attempt on committed permit " + slot.permit_id
+    ignore(
+      append_ledger_entry(
+        self.ledger,
+        now_ms,
+        LedgerEventKind::PermitReplayBlocked,
+        slot.tool_name,
+        slot.payload_digest,
+        detail,
+      ),
+    )
+    guard_add_risk(
+      self,
+      self.risk_config.tamper_weight,
+      detail,
+      slot.tool_name,
+      slot.payload_digest,
+      now_ms,
+    )
+    return CommitOutcome::CommitPermitReplayBlocked(detail)
+  }
+  if now_ms > slot.expires_at_ms {
+    slot.committed = true
+    self.resilience_breaker = @moonresilience.breaker_cancel_call(
+      self.resilience_breaker,
+    )
+    let detail = "permit " +
+      slot.permit_id +
+      " expired at " +
+      slot.expires_at_ms.to_string() +
+      " (now=" +
+      now_ms.to_string() +
+      ")"
+    ignore(
+      append_ledger_entry(
+        self.ledger,
+        now_ms,
+        LedgerEventKind::PermitExpiredBlocked,
+        slot.tool_name,
+        slot.payload_digest,
+        detail,
+      ),
+    )
+    return CommitOutcome::CommitPermitExpired(detail)
+  }
+  slot.committed = true
+  match feedback {
+    ToolFeedback::TransientError(reason~) => {
+      self.resilience_breaker = @moonresilience.breaker_record_failure(
+        self.resilience_breaker,
+        now_ms,
+      )
+      let breaker_opened = self.resilience_breaker.state is @moonresilience.Open
+      ignore(
+        append_ledger_entry(
+          self.ledger,
+          now_ms,
+          LedgerEventKind::TransientFaultRecorded,
+          slot.tool_name,
+          slot.payload_digest,
+          "permit=" +
+          slot.permit_id +
+          " lease=" +
+          slot.lease_id +
+          " transient failure: " +
+          reason +
+          " (breaker_open=" +
+          breaker_opened.to_string() +
+          ")",
+        ),
+      )
+      CommitOutcome::CommitTransientFailed(reason, breaker_opened)
+    }
+    ToolFeedback::SecurityFault(reason~) => {
+      self.resilience_breaker = @moonresilience.breaker_cancel_call(
+        self.resilience_breaker,
+      )
+      let detail = "permit=" +
+        slot.permit_id +
+        " lease=" +
+        slot.lease_id +
+        " security fault: " +
+        reason
+      ignore(
+        append_ledger_entry(
+          self.ledger,
+          now_ms,
+          LedgerEventKind::LeaseTamperHalted,
+          slot.tool_name,
+          slot.payload_digest,
+          detail,
+        ),
+      )
+      guard_add_risk(
+        self,
+        self.risk_config.tamper_weight,
+        detail,
+        slot.tool_name,
+        slot.payload_digest,
+        now_ms,
+      )
+      CommitOutcome::CommitSecurityFailed(reason, self.quarantined)
+    }
+    ToolFeedback::Observed(summary~, observed_fields~, actual_io_bytes~) => {
+      let contract = match guard_find_contract(self, slot.tool_name) {
+        Some(c) => c
+        None => {
+          self.resilience_breaker = @moonresilience.breaker_cancel_call(
+            self.resilience_breaker,
+          )
+          return CommitOutcome::CommitInvalidPermit(slot.permit_id)
+        }
+      }
+      let (normalized_outputs, post_violations) = verify_postconditions(
+        contract,
+        slot.normalized_params,
+        observed_fields,
+        actual_io_bytes,
+      )
+      if post_violations.length() > 0 {
+        self.resilience_breaker = @moonresilience.breaker_cancel_call(
+          self.resilience_breaker,
+        )
+        let raw_out = canonicalize_call(slot.tool_name, observed_fields)
+        let detail = "permit=" +
+          slot.permit_id +
+          " postcondition rejected with " +
+          post_violations.length().to_string() +
+          " violation(s); raw_output_digest=" +
+          raw_out.payload_digest
+        ignore(
+          append_ledger_entry(
+            self.ledger,
+            now_ms,
+            LedgerEventKind::PostconditionRejected,
+            slot.tool_name,
+            slot.payload_digest,
+            detail,
+          ),
+        )
+        guard_add_risk(
+          self,
+          self.risk_config.violation_weight,
+          detail,
+          slot.tool_name,
+          slot.payload_digest,
+          now_ms,
+        )
+        return CommitOutcome::CommitPostconditionFailed(post_violations)
+      }
       self.resilience_breaker = @moonresilience.breaker_record_success(
         self.resilience_breaker,
         now_ms,
       )
-      match lease.evidence_anchor {
-        Some(anchor_spec) => {
-          let resolved_anchor = guard_resolve_anchor(
-            anchor_spec, normalized_actual,
-          )
+      let output_canonical = canonicalize_call(
+        slot.tool_name,
+        normalized_outputs,
+      )
+      let output_digest = sha256_hex(
+        "output|" +
+        output_canonical.canonical_text +
+        "io_bytes=" +
+        actual_io_bytes.to_string() +
+        "|summary_len=" +
+        summary.length().to_string() +
+        ":" +
+        summary,
+      )
+      let minted_evidence : VerifiedEvidence? = match contract.evidence_mint {
+        Some(mint_spec) => {
+          let anchor_val = match
+            find_param(normalized_outputs, mint_spec.from_observed_key) {
+            Some(v) => param_as_string(v)
+            None => ""
+          }
+          let proof_id = "prf-" + self.next_proof_seq.to_string()
+          self.next_proof_seq = self.next_proof_seq + 1
           let ev : VerifiedEvidence = {
-            tool_name: lease.tool_name,
-            anchor: resolved_anchor,
-            payload_digest: lease.payload_digest,
+            proof_id,
+            tool_name: slot.tool_name,
+            anchor: anchor_val,
+            input_digest: slot.payload_digest,
+            output_digest,
             recorded_at_ms: now_ms,
           }
           self.evidences.push(ev)
+          ignore(
+            append_ledger_entry(
+              self.ledger,
+              now_ms,
+              LedgerEventKind::EvidenceMinted,
+              slot.tool_name,
+              slot.payload_digest,
+              "proof=" +
+              proof_id +
+              " anchor=" +
+              anchor_val +
+              " output_digest=" +
+              output_digest,
+            ),
+          )
+          Some(ev)
         }
-        None => ()
+        None => None
       }
-      match lease.compensation_tool {
+      match slot.compensation_tool {
         Some(comp_tool) => {
           let step_seq = self.executed_reversibles.length() + 1
           let action : CompensationAction = {
             step_seq,
-            original_tool: lease.tool_name,
+            original_tool: slot.tool_name,
             compensation_tool: comp_tool,
-            payload_digest: lease.payload_digest,
+            payload_digest: slot.payload_digest,
+            output_digest,
             reason: "compensate step #" +
             step_seq.to_string() +
             " (" +
-            lease.tool_name +
+            slot.tool_name +
             ")",
           }
           self.executed_reversibles.push(action)
@@ -1054,62 +1481,70 @@ pub fn GuardEngine::execute_with_lease(
           self.ledger,
           now_ms,
           LedgerEventKind::ExecutionCompleted,
-          lease.tool_name,
-          lease.payload_digest,
-          "lease=" + lease.lease_id + " succeeded: " + summary,
-        ),
-      )
-      ExecuteOutcome::ExecutionSucceeded(summary)
-    }
-    ExecOutcome::TransientFailure(err) => {
-      self.resilience_breaker = @moonresilience.breaker_record_failure(
-        self.resilience_breaker,
-        now_ms,
-      )
-      let breaker_opened = self.resilience_breaker.state is @moonresilience.Open
-      ignore(
-        append_ledger_entry(
-          self.ledger,
-          now_ms,
-          LedgerEventKind::TransientFaultRecorded,
-          lease.tool_name,
-          lease.payload_digest,
-          "lease=" +
-          lease.lease_id +
-          " transient failure: " +
-          err +
-          " (breaker_open=" +
-          breaker_opened.to_string() +
+          slot.tool_name,
+          slot.payload_digest,
+          "permit=" +
+          slot.permit_id +
+          " lease=" +
+          slot.lease_id +
+          " succeeded: " +
+          summary +
+          " (output_digest=" +
+          output_digest +
           ")",
         ),
       )
-      ExecuteOutcome::ExecutionTransientFailed(err, breaker_opened)
+      CommitOutcome::CommitSucceeded(summary, minted_evidence)
     }
-    ExecOutcome::SecurityViolation(err) => {
-      self.resilience_breaker = @moonresilience.breaker_cancel_call(
-        self.resilience_breaker,
-      )
-      let detail = "lease=" + lease.lease_id + " security violation: " + err
-      ignore(
-        append_ledger_entry(
-          self.ledger,
-          now_ms,
-          LedgerEventKind::LeaseTamperHalted,
-          lease.tool_name,
-          lease.payload_digest,
-          detail,
-        ),
-      )
-      guard_add_risk(
-        self,
-        self.risk_config.tamper_weight,
-        detail,
-        lease.tool_name,
-        lease.payload_digest,
-        now_ms,
-      )
-      ExecuteOutcome::ExecutionSecurityFailed(err, self.quarantined)
+  }
+}
+
+///|
+/// Managed two-phase execution loop: invokes `executor` if and only if Phase A
+/// mints a valid `ExecutionPermit`, then commits its real `ToolFeedback`.
+pub fn GuardEngine::execute_guarded(
+  self : GuardEngine,
+  lease_id~ : String,
+  actual_params~ : Array[ParamEntry],
+  now_ms~ : Int32,
+  executor~ : (VerifiedInvocation) -> ToolFeedback,
+) -> GuardedExecOutcome {
+  match self.authorize_execution(lease_id~, actual_params~, now_ms~) {
+    AuthorizeOutcome::AuthorizeBlocked(reason) =>
+      GuardedExecOutcome::PreExecutionIntercepted(reason)
+    AuthorizeOutcome::AuthorizePermitted(permit) => {
+      let feedback = executor(permit.invocation())
+      let committed = self.commit_execution(permit~, feedback~, now_ms~)
+      GuardedExecOutcome::ExecutionCommitted(committed)
     }
+  }
+}
+
+///|
+/// End-to-end helper for direct tool calls: suspends on approval requirement,
+/// blocks pre-lease violations with zero `executor` calls, or runs guarded.
+pub fn GuardEngine::run_tool_call(
+  self : GuardEngine,
+  caller_id~ : String,
+  tool_name~ : String,
+  params~ : Array[ParamEntry],
+  now_ms~ : Int32,
+  executor~ : (VerifiedInvocation) -> ToolFeedback,
+) -> RunCallOutcome {
+  let cloned_params = clone_param_entries(params)
+  match self.submit_call(caller_id~, tool_name~, params=cloned_params, now_ms~) {
+    SubmitOutcome::LeaseGranted(lease) => {
+      let exec_res = self.execute_guarded(
+        lease_id=lease.lease_id,
+        actual_params=cloned_params,
+        now_ms~,
+        executor~,
+      )
+      RunCallOutcome::CallExecuted(exec_res)
+    }
+    SubmitOutcome::ApprovalPending(ticket) =>
+      RunCallOutcome::CallSuspendedForApproval(ticket)
+    other => RunCallOutcome::CallBlockedBeforeLease(other)
   }
 }
 
@@ -1151,6 +1586,19 @@ pub fn GuardEngine::verify_audit_integrity(
 }
 
 ///|
+pub fn GuardEngine::verified_evidences(
+  self : GuardEngine,
+) -> Array[VerifiedEvidence] {
+  let copy : Array[VerifiedEvidence] = []
+  let mut i = 0
+  while i < self.evidences.length() {
+    copy.push(self.evidences[i])
+    i = i + 1
+  }
+  copy
+}
+
+///|
 pub fn GuardEngine::is_quarantined(self : GuardEngine) -> Bool {
   self.quarantined
 }
@@ -1167,7 +1615,13 @@ pub fn GuardEngine::risk_score(self : GuardEngine) -> Int32 {
 
 ///|
 pub fn GuardEngine::audit_entries(self : GuardEngine) -> Array[LedgerEntry] {
-  self.ledger.entries
+  let copy : Array[LedgerEntry] = []
+  let mut i = 0
+  while i < self.ledger.entries.length() {
+    copy.push(self.ledger.entries[i])
+    i = i + 1
+  }
+  copy
 }
 
 ///|

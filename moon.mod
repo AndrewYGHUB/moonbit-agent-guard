@@ -1,6 +1,6 @@
 name = "andrewyghub/agent_guard"
 
-version = "0.2.0"
+version = "0.3.0"
 
 readme = "README.md"
 
@@ -19,7 +19,7 @@ keywords = [
 
 preferred_target = "wasm"
 
-description = "Composable transactional AI Agent tool-call contract compiler, cryptographically bound approval lease protocol, causal precondition state machine, and dual-track fault/security breaker built on moonpod, moon_policy, and moonresilience."
+description = "Composable transactional AI Agent tool-call contract compiler, capability-mediated two-phase execution permit kernel, feedback-verified causal proof engine, and dual-track fault/security breaker built on moonpod, moon_policy, and moonresilience."
 
 import {
   "yadidyc/moonpod@0.2.0",

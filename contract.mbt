@@ -71,21 +71,6 @@ pub(all) enum OperationProjection {
 }
 
 ///|
-/// Complete deterministic tool contract specification.
-#derive(Debug, Eq)
-pub(all) struct ToolContract {
-  tool_name : String
-  rules : Array[FieldRule]
-  invariants : Array[CrossFieldInvariant]
-  prerequisite : CausalPrerequisite?
-  produces_evidence_anchor : String?
-  projection : OperationProjection
-  required_approvals : Int32
-  approval_resource_param : String?
-  reversible_compensation_tool : String?
-}
-
-///|
 /// Structured contract violation reasons reported during validation.
 #derive(Debug, Eq)
 pub(all) enum ContractViolation {
@@ -98,6 +83,51 @@ pub(all) enum ContractViolation {
   UnsafePathBlocked(String, String)
   CommandInjectionBlocked(String, String)
   CrossFieldInvariantViolated(String, String)
+}
+
+///|
+/// Cross-check rule enforced between verified tool outputs and authorized inputs.
+#derive(Debug, Eq)
+pub(all) enum PostconditionCheck {
+  OutputFieldMatchesInput(output_key~ : String, input_key~ : String)
+  OutputFieldEquals(output_key~ : String, expected~ : ParamVal)
+  OutputIntWithinInputCap(output_key~ : String, input_key~ : String)
+}
+
+///|
+/// Rule specifying which verified output field anchors a newly minted causal proof.
+#derive(Debug, Eq)
+pub(all) struct EvidenceMintSpec {
+  from_observed_key : String
+}
+
+///|
+/// Structured violation reasons reported when real tool feedback breaches postconditions.
+#derive(Debug, Eq)
+pub(all) enum PostconditionViolation {
+  NegativeOutputBytes(Int32)
+  OutputSchemaViolated(ContractViolation)
+  OutputInputMismatch(String, String)
+  OutputValueMismatch(String, String)
+  OutputCapExceeded(String, Int32, Int32)
+  MissingEvidenceAnchorOutput(String)
+}
+
+///|
+/// Complete deterministic tool contract specification (preconditions + postconditions).
+#derive(Debug, Eq)
+pub(all) struct ToolContract {
+  tool_name : String
+  rules : Array[FieldRule]
+  invariants : Array[CrossFieldInvariant]
+  prerequisite : CausalPrerequisite?
+  output_rules : Array[FieldRule]
+  postconditions : Array[PostconditionCheck]
+  evidence_mint : EvidenceMintSpec?
+  projection : OperationProjection
+  required_approvals : Int32
+  approval_resource_param : String?
+  reversible_compensation_tool : String?
 }
 
 ///|
@@ -154,10 +184,21 @@ fn contract_param_string_or_empty(
 }
 
 ///|
-/// Validate tool arguments against `contract`, normalizing safe workspace paths
-/// and evaluating duplicate keys, field rules, and cross-field invariants.
-pub fn validate_contract(
-  contract : ToolContract,
+/// Format an optional parameter value with its type tag for diagnostic output.
+fn contract_describe_param_opt(opt : ParamVal?) -> String {
+  match opt {
+    Some(Text(s)) => "str:" + s
+    Some(IntVal(n)) => "int:" + n.to_string()
+    Some(BoolVal(b)) => if b { "bool:true" } else { "bool:false" }
+    None => "<missing>"
+  }
+}
+
+///|
+/// Deduplicate parameter keys and validate entries against `rules`, normalizing
+/// any `SafeWorkspacePath` values in a fresh copy of the parameter array.
+fn contract_validate_fields(
+  rules : Array[FieldRule],
   params : Array[ParamEntry],
 ) -> (Array[ParamEntry], Array[ContractViolation]) {
   let normalized : Array[ParamEntry] = []
@@ -165,7 +206,6 @@ pub fn validate_contract(
   let seen_keys : Array[String] = []
   let reported_dups : Array[String] = []
 
-  // Step 1: Detect duplicate parameter keys and build deduplicated working list.
   let mut idx = 0
   while idx < params.length() {
     let entry = params[idx]
@@ -176,15 +216,14 @@ pub fn validate_contract(
       }
     } else {
       seen_keys.push(entry.key)
-      normalized.push(entry)
+      normalized.push({ key: entry.key, value: entry.value, })
     }
     idx = idx + 1
   }
 
-  // Step 2: Validate every field rule and normalize verified workspace paths.
   let mut r = 0
-  while r < contract.rules.length() {
-    let rule = contract.rules[r]
+  while r < rules.length() {
+    let rule = rules[r]
     match find_param(normalized, rule.name) {
       None =>
         if rule.required {
@@ -256,7 +295,21 @@ pub fn validate_contract(
     r = r + 1
   }
 
-  // Step 3: Evaluate cross-field invariants against normalized parameters.
+  (normalized, violations)
+}
+
+///|
+/// Validate tool arguments against `contract`, normalizing safe workspace paths
+/// and evaluating duplicate keys, field rules, and cross-field invariants.
+pub fn validate_contract(
+  contract : ToolContract,
+  params : Array[ParamEntry],
+) -> (Array[ParamEntry], Array[ContractViolation]) {
+  let (normalized, violations) = contract_validate_fields(
+    contract.rules,
+    params,
+  )
+
   let mut inv_i = 0
   while inv_i < contract.invariants.length() {
     let inv = contract.invariants[inv_i]
@@ -358,6 +411,102 @@ pub fn validate_contract(
   }
 
   (normalized, violations)
+}
+
+///|
+/// Validate observed tool feedback fields against `contract.output_rules`,
+/// `contract.postconditions`, non-negative I/O byte bounds, and `evidence_mint`.
+pub fn verify_postconditions(
+  contract : ToolContract,
+  normalized_inputs : Array[ParamEntry],
+  observed_fields : Array[ParamEntry],
+  actual_io_bytes : Int32,
+) -> (Array[ParamEntry], Array[PostconditionViolation]) {
+  let post_violations : Array[PostconditionViolation] = []
+  if actual_io_bytes < 0 {
+    post_violations.push(NegativeOutputBytes(actual_io_bytes))
+  }
+
+  let (normalized_outputs, schema_violations) = contract_validate_fields(
+    contract.output_rules,
+    observed_fields,
+  )
+  let mut sv_i = 0
+  while sv_i < schema_violations.length() {
+    post_violations.push(OutputSchemaViolated(schema_violations[sv_i]))
+    sv_i = sv_i + 1
+  }
+
+  let mut pc_i = 0
+  while pc_i < contract.postconditions.length() {
+    match contract.postconditions[pc_i] {
+      OutputFieldMatchesInput(output_key~, input_key~) => {
+        let out_opt = find_param(normalized_outputs, output_key)
+        let in_opt = find_param(normalized_inputs, input_key)
+        match (out_opt, in_opt) {
+          (Some(out_val), Some(in_val)) =>
+            if out_val != in_val {
+              post_violations.push(OutputInputMismatch(output_key, input_key))
+            }
+          _ =>
+            post_violations.push(OutputInputMismatch(output_key, input_key))
+        }
+      }
+      OutputFieldEquals(output_key~, expected~) => {
+        let out_opt = find_param(normalized_outputs, output_key)
+        match out_opt {
+          Some(actual_val) =>
+            if actual_val != expected {
+              let detail = "expected " +
+                contract_describe_param_opt(Some(expected)) +
+                ", got " +
+                contract_describe_param_opt(out_opt)
+              post_violations.push(OutputValueMismatch(output_key, detail))
+            }
+          None => {
+            let detail = "expected " +
+              contract_describe_param_opt(Some(expected)) +
+              ", got <missing>"
+            post_violations.push(OutputValueMismatch(output_key, detail))
+          }
+        }
+      }
+      OutputIntWithinInputCap(output_key~, input_key~) => {
+        let out_opt = find_param(normalized_outputs, output_key)
+        let in_opt = find_param(normalized_inputs, input_key)
+        match (out_opt, in_opt) {
+          (Some(IntVal(actual_n)), Some(IntVal(cap_n))) =>
+            if actual_n > cap_n {
+              post_violations.push(
+                OutputCapExceeded(output_key, actual_n, cap_n),
+              )
+            }
+          _ =>
+            post_violations.push(OutputInputMismatch(output_key, input_key))
+        }
+      }
+    }
+    pc_i = pc_i + 1
+  }
+
+  match contract.evidence_mint {
+    Some(mint_spec) =>
+      match find_param(normalized_outputs, mint_spec.from_observed_key) {
+        Some(anchor_val) =>
+          if contract_is_blank(param_as_string(anchor_val)) {
+            post_violations.push(
+              MissingEvidenceAnchorOutput(mint_spec.from_observed_key),
+            )
+          }
+        None =>
+          post_violations.push(
+            MissingEvidenceAnchorOutput(mint_spec.from_observed_key),
+          )
+      }
+    None => ()
+  }
+
+  (normalized_outputs, post_violations)
 }
 
 ///|

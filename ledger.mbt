@@ -14,9 +14,14 @@ pub(all) enum LedgerEventKind {
   ApprovalRecorded
   TicketRejected
   LeaseIssued
+  PermitIssued
   LeaseTamperHalted
   LeaseExpiredBlocked
   LeaseReplayBlocked
+  PermitExpiredBlocked
+  PermitReplayBlocked
+  PostconditionRejected
+  EvidenceMinted
   ExecutionCompleted
   TransientFaultRecorded
   SecurityQuarantineEntered
@@ -67,9 +72,14 @@ fn ledger_event_kind_name(kind : LedgerEventKind) -> String {
     ApprovalRecorded => "ApprovalRecorded"
     TicketRejected => "TicketRejected"
     LeaseIssued => "LeaseIssued"
+    PermitIssued => "PermitIssued"
     LeaseTamperHalted => "LeaseTamperHalted"
     LeaseExpiredBlocked => "LeaseExpiredBlocked"
     LeaseReplayBlocked => "LeaseReplayBlocked"
+    PermitExpiredBlocked => "PermitExpiredBlocked"
+    PermitReplayBlocked => "PermitReplayBlocked"
+    PostconditionRejected => "PostconditionRejected"
+    EvidenceMinted => "EvidenceMinted"
     ExecutionCompleted => "ExecutionCompleted"
     TransientFaultRecorded => "TransientFaultRecorded"
     SecurityQuarantineEntered => "SecurityQuarantineEntered"
