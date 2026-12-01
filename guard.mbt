@@ -166,7 +166,7 @@ pub(all) enum RunCallOutcome {
 
 ///|
 /// Authoritative kernel-only record backing an issued one-shot `ExecutionPermit`.
-priv struct PermitSlot {
+pub struct PermitSlot {
   permit_id : String
   permit_nonce : String
   lease_id : String
