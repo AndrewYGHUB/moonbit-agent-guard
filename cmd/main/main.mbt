@@ -492,9 +492,7 @@ fn build_demo_engine(
   let approver_policy = @moon_policy.Policy(
     role_permissions={
       "sre_approver": [
-        "approve:deploy.apply",
-        "approve:deploy.dry_run",
-        "approve:config.stage",
+        "approve:deploy.apply", "approve:deploy.dry_run", "approve:config.stage",
       ],
       "sec_approver": ["approve:deploy.apply"],
       "intern": ["approve:deploy.dry_run"],
@@ -1118,8 +1116,7 @@ fn main {
   match @agent_guard.verify_ledger_chain(tampered_ledger) {
     HashChainBroken(seq, _) =>
       println(
-        "  Tamper check : HashChainBroken pinpointed at seq=" +
-        seq.to_string(),
+        "  Tamper check : HashChainBroken pinpointed at seq=" + seq.to_string(),
       )
     IntegrityValid(_) => abort("Step 7 expected HashChainBroken")
   }

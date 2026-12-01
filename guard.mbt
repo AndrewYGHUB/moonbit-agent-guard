@@ -1532,7 +1532,8 @@ pub fn GuardEngine::run_tool_call(
   executor~ : (VerifiedInvocation) -> ToolFeedback,
 ) -> RunCallOutcome {
   let cloned_params = clone_param_entries(params)
-  match self.submit_call(caller_id~, tool_name~, params=cloned_params, now_ms~) {
+  match
+    self.submit_call(caller_id~, tool_name~, params=cloned_params, now_ms~) {
     SubmitOutcome::LeaseGranted(lease) => {
       let exec_res = self.execute_guarded(
         lease_id=lease.lease_id,

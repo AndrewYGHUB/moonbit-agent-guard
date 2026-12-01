@@ -212,7 +212,9 @@ pub fn ExecutionPermit::expires_at_ms(self : ExecutionPermit) -> Int32 {
 }
 
 ///|
-pub fn ExecutionPermit::invocation(self : ExecutionPermit) -> VerifiedInvocation {
+pub fn ExecutionPermit::invocation(
+  self : ExecutionPermit,
+) -> VerifiedInvocation {
   new_verified_invocation(
     permit_id=self.permit_id,
     lease_id=self.lease_id,

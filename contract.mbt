@@ -448,8 +448,7 @@ pub fn verify_postconditions(
             if out_val != in_val {
               post_violations.push(OutputInputMismatch(output_key, input_key))
             }
-          _ =>
-            post_violations.push(OutputInputMismatch(output_key, input_key))
+          _ => post_violations.push(OutputInputMismatch(output_key, input_key))
         }
       }
       OutputFieldEquals(output_key~, expected~) => {
@@ -481,8 +480,7 @@ pub fn verify_postconditions(
                 OutputCapExceeded(output_key, actual_n, cap_n),
               )
             }
-          _ =>
-            post_violations.push(OutputInputMismatch(output_key, input_key))
+          _ => post_violations.push(OutputInputMismatch(output_key, input_key))
         }
       }
     }
